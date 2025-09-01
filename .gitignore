@@ -1,0 +1,6 @@
+# Build directories
+testSwiftParser/.build/
+testSwiftParser/build/
+
+# macOS
+.DS_Store
