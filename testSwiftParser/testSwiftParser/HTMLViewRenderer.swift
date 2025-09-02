@@ -118,13 +118,28 @@ class HTMLViewRenderer: NSObject {
         // 设置组件ID
         applyComponentId(to: view, with: node)
 
-        // 设置绝对定位属性
-        applyPositioningAttributes(to: view, with: node)
+        // 检查是否设置了明确的宽高
+        let hasExplicitWidth = node.attribute(forKey: "width") != nil
+        let hasExplicitHeight = node.attribute(forKey: "height") != nil
 
-        // 添加子视图
+        // 添加子视图（先添加，再设置约束）
         for child in node.children {
             let childView = renderNode(child)
             view.addSubview(childView)
+
+            // 在子视图添加到父视图后再设置约束
+            let childHasExplicitWidth = child.attribute(forKey: "width") != nil
+            let childHasExplicitHeight = child.attribute(forKey: "height") != nil
+            applyViewSizeAndPositioning(
+                to: childView, with: child, hasExplicitWidth: childHasExplicitWidth,
+                hasExplicitHeight: childHasExplicitHeight)
+        }
+
+        // 最后设置父视图的约束（如果有父视图的话）
+        if view.superview != nil {
+            applyViewSizeAndPositioning(
+                to: view, with: node, hasExplicitWidth: hasExplicitWidth,
+                hasExplicitHeight: hasExplicitHeight)
         }
 
         return view
@@ -160,11 +175,18 @@ class HTMLViewRenderer: NSObject {
         // 设置组件ID
         applyComponentId(to: label, with: node)
 
-        // 设置绝对定位属性
-        applyPositioningAttributes(to: label, with: node)
+        // 检查是否设置了明确的宽高
+        let hasExplicitWidth = node.attribute(forKey: "width") != nil
+        let hasExplicitHeight = node.attribute(forKey: "height") != nil
 
-        // 如果没有设置宽高，则自动调整大小
-        if label.frame.width == 0 || label.frame.height == 0 {
+        // 应用尺寸和定位逻辑：优先使用设置的width/height，否则被内容撑开
+        if hasExplicitWidth || hasExplicitHeight {
+            applyConstraintBasedSizing(
+                to: label, with: node, hasExplicitWidth: hasExplicitWidth,
+                hasExplicitHeight: hasExplicitHeight)
+        } else {
+            // 没有设置尺寸时，使用传统的frame布局并自动调整大小
+            applyPositioningAttributes(to: label, with: node)
             label.sizeToFit()
         }
 
@@ -204,8 +226,20 @@ class HTMLViewRenderer: NSObject {
         // 设置组件ID（必须在设置 action 之后）
         applyComponentId(to: button, with: node)
 
-        // 设置绝对定位属性
-        applyPositioningAttributes(to: button, with: node)
+        // 检查是否设置了明确的宽高
+        let hasExplicitWidth = node.attribute(forKey: "width") != nil
+        let hasExplicitHeight = node.attribute(forKey: "height") != nil
+
+        // 应用尺寸和定位逻辑：优先使用设置的width/height，否则根据内容自适应
+        if hasExplicitWidth || hasExplicitHeight {
+            applyConstraintBasedSizing(
+                to: button, with: node, hasExplicitWidth: hasExplicitWidth,
+                hasExplicitHeight: hasExplicitHeight)
+        } else {
+            // 没有设置尺寸时，使用传统的frame布局并自动调整大小
+            applyPositioningAttributes(to: button, with: node)
+            button.sizeToFit()
+        }
 
         return button
     }
@@ -230,8 +264,19 @@ class HTMLViewRenderer: NSObject {
         // 设置组件ID
         applyComponentId(to: imageView, with: node)
 
-        // 设置绝对定位属性
-        applyPositioningAttributes(to: imageView, with: node)
+        // 检查是否设置了明确的宽高
+        let hasExplicitWidth = node.attribute(forKey: "width") != nil
+        let hasExplicitHeight = node.attribute(forKey: "height") != nil
+
+        // 应用尺寸和定位逻辑：优先使用设置的width/height，否则根据图片内容自适应
+        if hasExplicitWidth || hasExplicitHeight {
+            applyConstraintBasedSizing(
+                to: imageView, with: node, hasExplicitWidth: hasExplicitWidth,
+                hasExplicitHeight: hasExplicitHeight)
+        } else {
+            // 没有设置尺寸时，使用传统的frame布局
+            applyPositioningAttributes(to: imageView, with: node)
+        }
 
         return imageView
     }
@@ -550,45 +595,396 @@ class HTMLViewRenderer: NSObject {
         }
     }
 
-    /// 应用绝对定位属性到视图（支持 top, left, bottom, right）
+    /// 统一的Auto Layout约束应用方法（支持绝对布局 > 相对布局优先级）
+    /// - Parameters:
+    ///   - view: 要应用属性的视图
+    ///   - node: HTML节点，包含属性
+    ///   - hasExplicitWidth: 是否设置了明确的宽度
+    ///   - hasExplicitHeight: 是否设置了明确的高度
+    private static func applyViewSizeAndPositioning(
+        to view: UIView, with node: HTMLNode, hasExplicitWidth: Bool, hasExplicitHeight: Bool
+    ) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+
+        guard let superview = view.superview else { return }
+
+        var constraints: [NSLayoutConstraint] = []
+
+        // 1. 绝对定位优先级最高：top > bottom, left > right
+        var hasAbsolutePositioning = false
+
+        if let top = node.attribute(forKey: "top"), let topValue = Double(top) {
+            constraints.append(
+                view.topAnchor.constraint(equalTo: superview.topAnchor, constant: CGFloat(topValue))
+            )
+            hasAbsolutePositioning = true
+        } else if let bottom = node.attribute(forKey: "bottom"), let bottomValue = Double(bottom) {
+            constraints.append(
+                view.bottomAnchor.constraint(
+                    equalTo: superview.bottomAnchor, constant: -CGFloat(bottomValue)))
+            hasAbsolutePositioning = true
+        }
+
+        if let left = node.attribute(forKey: "left"), let leftValue = Double(left) {
+            constraints.append(
+                view.leadingAnchor.constraint(
+                    equalTo: superview.leadingAnchor, constant: CGFloat(leftValue)))
+            hasAbsolutePositioning = true
+        } else if let right = node.attribute(forKey: "right"), let rightValue = Double(right) {
+            constraints.append(
+                view.trailingAnchor.constraint(
+                    equalTo: superview.trailingAnchor, constant: -CGFloat(rightValue)))
+            hasAbsolutePositioning = true
+        }
+
+        // 2. 绝对尺寸优先级最高
+        var hasAbsoluteSize = false
+
+        if hasExplicitWidth {
+            if let width = node.attribute(forKey: "width"), !width.hasSuffix("%"),
+                let widthValue = Double(width)
+            {
+                constraints.append(
+                    view.widthAnchor.constraint(equalToConstant: CGFloat(widthValue)))
+                hasAbsoluteSize = true
+            }
+        }
+
+        if hasExplicitHeight {
+            if let height = node.attribute(forKey: "height"), !height.hasSuffix("%"),
+                let heightValue = Double(height)
+            {
+                constraints.append(
+                    view.heightAnchor.constraint(equalToConstant: CGFloat(heightValue)))
+                hasAbsoluteSize = true
+            }
+        }
+
+        // 3. 如果没有绝对定位，应用相对布局（margin等）
+        if !hasAbsolutePositioning {
+            print("应用相对定位给 \(node.tagName), id: \(node.attribute(forKey: "id") ?? "无ID")")
+            applyRelativePositioning(
+                to: view, with: node, constraints: &constraints, superview: superview)
+        } else {
+            print("跳过相对定位（已有绝对定位）: \(node.tagName), id: \(node.attribute(forKey: "id") ?? "无ID")")
+        }
+
+        // 4. 如果没有绝对尺寸，应用相对尺寸（flex、百分比等）
+        if !hasAbsoluteSize {
+            print("应用相对尺寸给 \(node.tagName), id: \(node.attribute(forKey: "id") ?? "无ID")")
+            applyRelativeSizing(
+                to: view, with: node, constraints: &constraints, superview: superview)
+        } else {
+            print("跳过相对尺寸（已有绝对尺寸）: \(node.tagName), id: \(node.attribute(forKey: "id") ?? "无ID")")
+        }
+
+        // 5. 激活约束
+        NSLayoutConstraint.activate(constraints)
+
+        // 6. 为没有明确尺寸的组件设置内容优先级
+        if !hasExplicitWidth && !hasRelativeWidth(node) {
+            view.setContentHuggingPriority(.required, for: .horizontal)
+            view.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+
+        if !hasExplicitHeight && !hasRelativeHeight(node) {
+            view.setContentHuggingPriority(.required, for: .vertical)
+            view.setContentCompressionResistancePriority(.required, for: .vertical)
+        }
+    }
+
+    /// 统一的约束布局方法（替代原来的 applyConstraintBasedSizing）
+    /// - Parameters:
+    ///   - view: 要应用约束的视图
+    ///   - node: HTML节点，包含属性
+    ///   - hasExplicitWidth: 是否设置了明确的宽度
+    ///   - hasExplicitHeight: 是否设置了明确的高度
+    private static func applyConstraintBasedSizing(
+        to view: UIView, with node: HTMLNode, hasExplicitWidth: Bool, hasExplicitHeight: Bool
+    ) {
+        // 直接复用统一的布局方法
+        applyViewSizeAndPositioning(
+            to: view, with: node, hasExplicitWidth: hasExplicitWidth,
+            hasExplicitHeight: hasExplicitHeight)
+    }
+
+    /// 统一使用Auto Layout的定位方法（替代原来的frame布局）
     /// - Parameters:
     ///   - view: 要应用定位属性的视图
     ///   - node: HTML节点，包含定位属性
     private static func applyPositioningAttributes(to view: UIView, with node: HTMLNode) {
-        // 设置frame定位（更简单可靠的方式）
-        var frame = view.frame
+        // 统一使用Auto Layout约束系统
+        let hasExplicitWidth = node.attribute(forKey: "width") != nil
+        let hasExplicitHeight = node.attribute(forKey: "height") != nil
 
-        // 获取父视图尺寸（用于计算 bottom 和 right）
-        let parentFrame = view.superview?.frame ?? CGRect.zero
+        applyViewSizeAndPositioning(
+            to: view, with: node, hasExplicitWidth: hasExplicitWidth,
+            hasExplicitHeight: hasExplicitHeight)
+    }
 
-        // 优先级顺序：top > left > bottom > right
+    // MARK: - 相对布局辅助方法
 
-        // 1. 垂直位置：top > bottom
-        if let top = node.attribute(forKey: "top"), let topValue = Double(top) {
-            frame.origin.y = CGFloat(topValue)
-        } else if let bottom = node.attribute(forKey: "bottom"), let bottomValue = Double(bottom) {
-            // bottom: 从父视图底部向上的距离
-            frame.origin.y = parentFrame.height - frame.height - CGFloat(bottomValue)
+    /// 应用相对定位（margin等）
+    /// - Parameters:
+    ///   - view: 要应用约束的视图
+    ///   - node: HTML节点
+    ///   - constraints: 约束数组（引用传递）
+    ///   - superview: 父视图
+    private static func applyRelativePositioning(
+        to view: UIView, with node: HTMLNode, constraints: inout [NSLayoutConstraint],
+        superview: UIView
+    ) {
+        var hasMarginConstraint = false
+        let nodeId = node.attribute(forKey: "id") ?? "无ID"
+
+        print("  开始处理相对定位: \(node.tagName)[\(nodeId)]")
+
+        // 检查margin属性
+        let margin = node.attribute(forKey: "margin")
+        let marginTop = node.attribute(forKey: "margin-top")
+        let marginLeft = node.attribute(forKey: "margin-left")
+        let marginBottom = node.attribute(forKey: "margin-bottom")
+        let marginRight = node.attribute(forKey: "margin-right")
+
+        print(
+            "    margin属性: margin=\(margin ?? "nil"), top=\(marginTop ?? "nil"), left=\(marginLeft ?? "nil"), bottom=\(marginBottom ?? "nil"), right=\(marginRight ?? "nil")"
+        )
+
+        // 处理统一的margin属性（优先级最高）
+        if let margin = margin, let marginValue = Double(margin) {
+            print("    应用统一margin: \(marginValue)")
+            constraints.append(
+                view.topAnchor.constraint(
+                    equalTo: superview.topAnchor, constant: CGFloat(marginValue))
+            )
+            constraints.append(
+                view.leadingAnchor.constraint(
+                    equalTo: superview.leadingAnchor, constant: CGFloat(marginValue))
+            )
+            constraints.append(
+                view.bottomAnchor.constraint(
+                    equalTo: superview.bottomAnchor, constant: -CGFloat(marginValue))
+            )
+            constraints.append(
+                view.trailingAnchor.constraint(
+                    equalTo: superview.trailingAnchor, constant: -CGFloat(marginValue))
+            )
+            hasMarginConstraint = true
+        } else {
+            // 分别处理各个方向的margin
+            let marginTopValue = Double(marginTop ?? "0") ?? 0
+            let marginLeftValue = Double(marginLeft ?? "0") ?? 0
+            let marginBottomValue = Double(marginBottom ?? "0") ?? 0
+            let marginRightValue = Double(marginRight ?? "0") ?? 0
+
+            print(
+                "    margin值: top=\(marginTopValue), left=\(marginLeftValue), bottom=\(marginBottomValue), right=\(marginRightValue)"
+            )
+
+            // 只有在有margin值时才添加约束
+            if marginTopValue > 0 || marginLeftValue > 0 || marginBottomValue > 0
+                || marginRightValue > 0
+            {
+                print("    应用各方向margin约束")
+                constraints.append(
+                    view.topAnchor.constraint(
+                        equalTo: superview.topAnchor, constant: CGFloat(marginTopValue))
+                )
+                constraints.append(
+                    view.leadingAnchor.constraint(
+                        equalTo: superview.leadingAnchor, constant: CGFloat(marginLeftValue))
+                )
+                if marginBottomValue > 0 {
+                    constraints.append(
+                        view.bottomAnchor.constraint(
+                            equalTo: superview.bottomAnchor, constant: -CGFloat(marginBottomValue))
+                    )
+                }
+                if marginRightValue > 0 {
+                    constraints.append(
+                        view.trailingAnchor.constraint(
+                            equalTo: superview.trailingAnchor, constant: -CGFloat(marginRightValue))
+                    )
+                }
+                hasMarginConstraint = true
+            }
         }
 
-        // 2. 水平位置：left > right
-        if let left = node.attribute(forKey: "left"), let leftValue = Double(left) {
-            frame.origin.x = CGFloat(leftValue)
-        } else if let right = node.attribute(forKey: "right"), let rightValue = Double(right) {
-            // right: 从父视图右侧向左的距离
-            frame.origin.x = parentFrame.width - frame.width - CGFloat(rightValue)
+        // 处理flex属性（简化版flex布局）
+        if let flexDirection = node.attribute(forKey: "flex-direction") {
+            if flexDirection == "column" {
+                if let justifyContent = node.attribute(forKey: "justify-content"),
+                    justifyContent == "center"
+                {
+                    constraints.append(
+                        view.centerYAnchor.constraint(equalTo: superview.centerYAnchor)
+                    )
+                }
+                if let alignItems = node.attribute(forKey: "align-items"), alignItems == "center" {
+                    constraints.append(
+                        view.centerXAnchor.constraint(equalTo: superview.centerXAnchor)
+                    )
+                }
+            } else if flexDirection == "row" {
+                if let justifyContent = node.attribute(forKey: "justify-content"),
+                    justifyContent == "center"
+                {
+                    constraints.append(
+                        view.centerXAnchor.constraint(equalTo: superview.centerXAnchor)
+                    )
+                }
+                if let alignItems = node.attribute(forKey: "align-items"), alignItems == "center" {
+                    constraints.append(
+                        view.centerYAnchor.constraint(equalTo: superview.centerYAnchor)
+                    )
+                }
+            }
         }
 
-        // 3. 尺寸设置
-        if let width = node.attribute(forKey: "width"), let widthValue = Double(width) {
-            frame.size.width = CGFloat(widthValue)
+        // 如果没有任何相对定位约束，添加默认的位置约束（左上角）
+        if !hasMarginConstraint && node.attribute(forKey: "flex-direction") == nil {
+            print("    添加默认左上角约束")
+            constraints.append(
+                view.topAnchor.constraint(equalTo: superview.topAnchor)
+            )
+            constraints.append(
+                view.leadingAnchor.constraint(equalTo: superview.leadingAnchor)
+            )
+        } else {
+            print(
+                "    相对定位约束已应用: hasMargin=\(hasMarginConstraint), hasFlex=\(node.attribute(forKey: "flex-direction") != nil)"
+            )
+        }
+    }
+
+    /// 应用相对尺寸（百分比、flex等）
+    /// - Parameters:
+    ///   - view: 要应用约束的视图
+    ///   - node: HTML节点
+    ///   - constraints: 约束数组（引用传递）
+    ///   - superview: 父视图
+    private static func applyRelativeSizing(
+        to view: UIView, with node: HTMLNode, constraints: inout [NSLayoutConstraint],
+        superview: UIView
+    ) {
+        var hasRelativeSize = false
+
+        // 处理百分比宽度
+        if let width = node.attribute(forKey: "width"), width.hasSuffix("%") {
+            let percentString = String(width.dropLast())
+            if let percent = Double(percentString) {
+                let multiplier = percent / 100.0
+                constraints.append(
+                    view.widthAnchor.constraint(
+                        equalTo: superview.widthAnchor, multiplier: CGFloat(multiplier))
+                )
+                hasRelativeSize = true
+                print("应用百分比宽度: \(percent)% 给 \(node.tagName)")
+            }
         }
 
-        if let height = node.attribute(forKey: "height"), let heightValue = Double(height) {
-            frame.size.height = CGFloat(heightValue)
+        // 处理百分比高度
+        if let height = node.attribute(forKey: "height"), height.hasSuffix("%") {
+            let percentString = String(height.dropLast())
+            if let percent = Double(percentString) {
+                let multiplier = percent / 100.0
+                constraints.append(
+                    view.heightAnchor.constraint(
+                        equalTo: superview.heightAnchor, multiplier: CGFloat(multiplier))
+                )
+                hasRelativeSize = true
+                print("应用百分比高度: \(percent)% 给 \(node.tagName)")
+            }
         }
 
-        view.frame = frame
+        // 处理flex属性的尺寸
+        if let flex = node.attribute(forKey: "flex"), let flexValue = Double(flex) {
+            // 简化的flex实现：flex值作为权重
+            if flexValue > 0 {
+                constraints.append(
+                    view.widthAnchor.constraint(greaterThanOrEqualToConstant: 0)
+                )
+                view.setContentHuggingPriority(
+                    .init(Float(1000 - flexValue * 100)), for: .horizontal)
+                view.setContentCompressionResistancePriority(
+                    .init(Float(1000 - flexValue * 100)), for: .horizontal)
+                hasRelativeSize = true
+            }
+        }
+
+        // 处理最小和最大尺寸约束
+        if let minWidth = node.attribute(forKey: "min-width"), let minWidthValue = Double(minWidth)
+        {
+            constraints.append(
+                view.widthAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(minWidthValue))
+            )
+            hasRelativeSize = true
+        }
+
+        if let maxWidth = node.attribute(forKey: "max-width"), let maxWidthValue = Double(maxWidth)
+        {
+            constraints.append(
+                view.widthAnchor.constraint(lessThanOrEqualToConstant: CGFloat(maxWidthValue))
+            )
+            hasRelativeSize = true
+        }
+
+        if let minHeight = node.attribute(forKey: "min-height"),
+            let minHeightValue = Double(minHeight)
+        {
+            constraints.append(
+                view.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(minHeightValue))
+            )
+            hasRelativeSize = true
+        }
+
+        if let maxHeight = node.attribute(forKey: "max-height"),
+            let maxHeightValue = Double(maxHeight)
+        {
+            constraints.append(
+                view.heightAnchor.constraint(lessThanOrEqualToConstant: CGFloat(maxHeightValue))
+            )
+            hasRelativeSize = true
+        }
+
+        if hasRelativeSize {
+            print("应用了相对尺寸给 \(node.tagName)")
+        }
+    }
+
+    /// 检查是否有相对宽度设置
+    /// - Parameter node: HTML节点
+    /// - Returns: 是否有相对宽度设置
+    private static func hasRelativeWidth(_ node: HTMLNode) -> Bool {
+        if let width = node.attribute(forKey: "width"), width.hasSuffix("%") {
+            return true
+        }
+        if node.attribute(forKey: "flex") != nil {
+            return true
+        }
+        if node.attribute(forKey: "min-width") != nil || node.attribute(forKey: "max-width") != nil
+        {
+            return true
+        }
+        return false
+    }
+
+    /// 检查是否有相对高度设置
+    /// - Parameter node: HTML节点
+    /// - Returns: 是否有相对高度设置
+    private static func hasRelativeHeight(_ node: HTMLNode) -> Bool {
+        if let height = node.attribute(forKey: "height"), height.hasSuffix("%") {
+            return true
+        }
+        if node.attribute(forKey: "flex") != nil {
+            return true
+        }
+        if node.attribute(forKey: "min-height") != nil
+            || node.attribute(forKey: "max-height") != nil
+        {
+            return true
+        }
+        return false
     }
 }
 

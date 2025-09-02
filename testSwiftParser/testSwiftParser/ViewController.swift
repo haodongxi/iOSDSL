@@ -15,7 +15,7 @@ class ViewController: UIViewController {
         // 设置背景色
         view.backgroundColor = UIColor.white
 
-        // 示例HTML代码 - 更复杂的层级结构
+        // 示例HTML代码 - 简化版本，专门测试相对布局功能
         let htmlString = """
             <view id="main-container" background-color="F0F0F0" width="\(view.frame.size.width)" height="\(view.frame.size.height)">
                 <view id="red-box" left="20" top="50" background-color="FF0000" width="100" height="80">
@@ -30,27 +30,23 @@ class ViewController: UIViewController {
                     <button id="blue-button" left="20" top="80" background-color="FFFFFF" text-color="0000FF" width="80" height="30" on-click="testAction">按钮</button>
                 </view>
 
-                <image id="baidu-logo" background-color="FFFF00"  src="https://www.baidu.com/img/flexible/logo/pc/result@2.png"  width="30" height="30" top="300" left="20"> </image>
-                
-                <list id="demo-list" left="20" top="350" width="310" height="200" background-color="FFFFFF">
-                    <view id="list-item-1" background-color="F0F0F0" width="300" height="100">
-                        <text id="item1-title" left="10" top="10" text-color="333333" font-size="16">第一个项目</text>
-                        <text id="item1-desc" left="10" top="35" text-color="666666" font-size="12">这是一个带样式的列表项</text>
+                <view id="relative-test-container" left="20" top="300" width="310" height="200" background-color="E0E0E0">
+                    <text id="relative-title" left="10" top="10" text-color="333333" font-size="16">相对布局测试</text>
+                    
+                    <view id="margin-box" margin-top="40" margin-left="20" background-color="FFB6C1" width="100" height="40">
+                        <text id="margin-text" left="5" top="10" text-color="8B0000" font-size="12">Margin测试</text>
                     </view>
-                    <view id="list-item-2" background-color="E8F5E8" width="300" height="50">
-                        <text id="item2-text" left="10" top="15" text-color="006600" font-size="14">绿色背景的项目</text>
+                    
+                    <view id="percent-box" left="20" top="100" background-color="98FB98" width="50%" height="30">
+                        <text id="percent-text" left="5" top="5" text-color="006400" font-size="11">50%宽度</text>
                     </view>
-                    <view id="list-item-3" background-color="FFE8E8" width="300" height="70">
-                        <text id="item3-title" left="10" top="10" text-color="CC0000" font-size="16">红色主题</text>
-                        <button id="item3-button" left="200" top="20" background-color="CC0000" text-color="FFFFFF" width="80" height="30">按钮</button>
+                    
+                    <view id="normal-box" left="20" top="150" background-color="87CEEB" width="120" height="30">
+                        <text id="normal-text" left="5" top="5" text-color="000080" font-size="11">普通绝对布局</text>
                     </view>
-                    <text id="simple-text" text-color="0066CC" font-size="14">简单文本项目</text>
-                    <view id="list-item-4" background-color="F5F5DC" width="300" height="80">
-                        <text id="item4-title" left="10" top="10" text-color="8B4513" font-size="15">最后一个复杂项目</text>
-                        <text id="item4-desc1" left="10" top="35" text-color="666666" font-size="12">包含多行文本和不同颜色</text>
-                        <text id="item4-desc2" left="10" top="55" text-color="FF6600" font-size="11">支持自定义样式和布局</text>
-                    </view>
-                </list>
+                </view>
+
+                <image id="baidu-logo" background-color="FFFF00"  src="https://www.baidu.com/img/flexible/logo/pc/result@2.png"  width="30" height="30" top="520" left="20"> </image>
 
             </view>
             """
@@ -73,10 +69,28 @@ class ViewController: UIViewController {
             // 添加到当前视图
             view.addSubview(mainView)
 
+            // 设置主视图的约束，确保它能正确显示
+            mainView.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                mainView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+                mainView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                mainView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                mainView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            ])
+
             print("渲染完成，主视图大小: \(mainView.frame)")
 
+            // 强制布局更新
+            view.layoutIfNeeded()
+
+            // 再次打印布局后的frame
+            print("布局更新后，主视图大小: \(mainView.frame)")
+
+            // 打印所有子视图信息
+            printViewHierarchy(mainView, level: 0)
+
             // 测试ID功能：在渲染完成后打印所有注册的组件ID
-            testComponentIds()
+            //            testComponentIds()
         } else {
             print("错误：未找到有效的HTML节点")
         }
@@ -148,6 +162,20 @@ class ViewController: UIViewController {
         }
         for child in node.children {
             printNodeTree(child, level: level + 1)
+        }
+    }
+
+    private func printViewHierarchy(_ view: UIView, level: Int) {
+        let indent = String(repeating: "  ", count: level)
+        let viewType = String(describing: type(of: view))
+        let frame = view.frame
+        let backgroundColor = view.backgroundColor?.description ?? "nil"
+        let id = view.accessibilityIdentifier ?? "无ID"
+
+        print("\(indent)\(viewType) [id: \(id)] frame: \(frame) bg: \(backgroundColor)")
+
+        for subview in view.subviews {
+            printViewHierarchy(subview, level: level + 1)
         }
     }
 }
